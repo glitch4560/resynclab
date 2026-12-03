@@ -1,4 +1,4 @@
-import { CACHE_WINDOW, MAX_SKIP, mulCycles } from "./sim";
+import { CACHE_WINDOW, MAX_SKIP, mulCycles, graceFor } from "./sim";
 
 export const GE = { dff: 6, fa: 7, mux: 2.5 };
 const area = (bits, fa = 0, mux = 0) => Math.round(bits * GE.dff + fa * GE.fa + mux * GE.mux);
@@ -15,7 +15,9 @@ export function hardwareRows(sim) {
   const avg = (k) => (s[k].nLat ? s[k].sumLat / s[k].nLat : null);
   const cacheBits = CACHE_WINDOW * 129 + 32;
   const skipNow = Math.max(0, s[2].maxMem - 1);
-  const seekBits = 3 * 128 + L + jb;
+  // E, base, Δ, current state s, plus the 128-bit accumulator the shift-add seek needs.
+  // + grace slot: previous epoch base and Δ (2 × 128) and its L-bit replay bitmap.
+  const seekBits = 5 * 128 + L + jb + 2 * 128 + L;
   return [
     { k: 0, bits: 0, worstBits: 0, datapath: "None", rounds: null, stall: null, area: 0, worstArea: 0, scaling: "Cannot recover; one loss is permanent" },
     {
@@ -29,9 +31,9 @@ export function hardwareRows(sim) {
       scaling: "Storage grows with every lost packet",
     },
     {
-      k: 3, bits: seekBits, worstBits: seekBits, datapath: `128-bit adder + ${jb}-step shift-add seek, ${L}-bit replay bitmap`,
-      rounds: avg(3), stall: 0, area: area(seekBits, 128, 128), worstArea: null,
-      scaling: "Constant storage; O(1) seek, ratchet only on epoch skip",
+      k: 3, bits: seekBits, worstBits: seekBits, datapath: `128-bit adder + ${jb}-step shift-add seek (side lane), ${L}-bit replay bitmap, ${graceFor(L)}-packet previous-epoch grace slot; ratchets share the Ascon core`,
+      rounds: avg(3), stall: s[3].nLat ? s[3].stall / s[3].nLat : null, area: area(seekBits, 128, 128), worstArea: null,
+      scaling: `Bounded storage; ${jb}-cycle seek inside an epoch, one Ascon ratchet stall per extra epoch skipped`,
     },
   ];
 }

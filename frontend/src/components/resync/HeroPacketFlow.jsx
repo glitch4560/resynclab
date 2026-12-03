@@ -106,7 +106,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
       ctx.font = "700 9px JetBrains Mono"; ctx.fillStyle = ad ? "#fda4af" : "#94a3b8";
       ctx.fillText(ad ? "DROP ARMED" : `${ls}% LOSS`, g.cx, top - 2 + 0);
       ctx.fillStyle = hov ? "#fda4af" : "#475569";
-      ctx.fillText(hov ? "CLICK: DROP NEXT" : "UDP · 5G EDGE", g.cx, bot + 11);
+      ctx.fillText(hov ? "CLICK: DROP NEXT" : "LOSSY UDP", g.cx, bot + 11);
 
       // sender
       const sy = H / 2 - g.sh / 2;
@@ -120,7 +120,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
       ctx.font = "700 10px JetBrains Mono"; ctx.fillStyle = "#e2e8f0"; ctx.fillText("IoT SENSOR", g.sx + 32, sy + 24);
       ctx.font = "9px JetBrains Mono"; ctx.fillStyle = "#64748b";
       ctx.fillText("Ascon-AEAD128", g.sx + 10, sy + 48);
-      ctx.fillText("forward-secret", g.sx + 10, sy + 61);
+      ctx.fillText("epoch ratchet", g.sx + 10, sy + 61);
       ctx.font = "700 13px JetBrains Mono"; ctx.fillStyle = "#34d399"; ctx.fillText(`#${sm.sent}`, g.sx + 10, sy + 81);
 
       // receivers
@@ -158,7 +158,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
 
       // particles
       st.parts = st.parts.filter((p) => {
-        const u = (t - p.t0) / (p.stage ? D1 : D0);
+        const u = Math.max(0, (t - p.t0) / (p.stage ? D1 : D0));
         if (p.stage === 0) {
           if (u >= 1) {
             if (p.ev.kind === "dropped") { ring(g.cx, H / 2, "#f43f5e", "DROPPED"); return false; }
@@ -194,7 +194,8 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
 
       // effects
       st.fx = st.fx.filter((f) => {
-        const u = (t - f.t0) / 800;
+        // f.t0 comes from performance.now() and can be slightly ahead of this frame's timestamp.
+        const u = Math.max(0, (t - f.t0) / 800);
         if (u >= 1) return false;
         ctx.globalAlpha = 1 - u;
         ctx.strokeStyle = f.col; ctx.lineWidth = 2; ctx.shadowColor = f.col; ctx.shadowBlur = 12;

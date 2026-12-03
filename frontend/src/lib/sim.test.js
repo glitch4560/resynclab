@@ -1,8 +1,12 @@
 /**
  * @jest-environment node
  */
+import { webcrypto } from "crypto";
 import { aeadEncrypt, aeadDecrypt, xof } from "./ascon";
-import { Sender, SkipLane, SeekLane, MAX_EPOCH_SKIP, hex } from "./sim";
+
+// Sim seeds itself from Web Crypto, which browsers provide but CRA's Jest environment does not.
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+import { Sim, Sender, NoRecovery, CacheLane, SkipLane, SeekLane, MAX_EPOCH_SKIP, CACHE_WINDOW, graceFor, hex } from "./sim";
 
 const seq = (n, start = 0) => Uint8Array.from({ length: n }, (_, i) => (start + i) & 255);
 const le32 = (h, o, v) => { for (let k = 0; k < 4; k++) h[o + k] = (v >>> (8 * k)) & 255; };
@@ -23,10 +27,29 @@ describe("Ascon (NIST SP 800-232) known-answer tests", () => {
     expect(hex(ct).toUpperCase()).toBe("4F9C278211BEC9316BF68F46EE8B2EC6");
   });
 
-  test("Ascon-XOF128, empty message, 32-byte output", () => {
-    expect(hex(xof(new Uint8Array(0), 32)).toUpperCase()).toBe(
-      "473D5E6164F58B39DFD84AACDB8AE42EC2D91FED33388EE0D960D9B3993295C6",
-    );
+  // Vectors from LWC_AEAD_KAT_128_128.txt in the ascon/ascon-c reference repository (key 00..0F,
+  // nonce 10..1F, PT from 0x20, AD from 0x30). They cover partial, exact and multi-block PT/AD.
+  // The full file (1,089 vectors) was also checked once outside the test suite: all pass.
+  test.each([
+    [17, 0, 16, "E4230CDB8330EE9DC0CFD7C7B346E6DC"],
+    [241, 7, 9, "BF79D7476D6FB085D5803AD41635387C8C97A2094FF8CA"],
+    [529, 16, 0, "E8C3DEEE246CC5EAE3E872313897A2BB9EAA915C9DD3245D77048F24D46D27A7"],
+    [577, 17, 15, "20FD19DABC1A5CC449A621D34DAC6013EF182D0B63844365AA804F51124F8F8B8D"],
+    [1089, 32, 32, "CB34D04660A66DBFBE9C856601F5B8AA51A499B55AC8F7FBEFBC331A613EE9CDFD191750A47F211C0A15ED28173D7CAA"],
+  ])("Ascon-AEAD128 KAT count %i (PT %i B, AD %i B)", (_, ptLen, adLen, want) => {
+    const k = seq(16), n = seq(16, 0x10), pt = seq(ptLen, 0x20), ad = seq(adLen, 0x30);
+    const ct = aeadEncrypt(k, n, ad, pt);
+    expect(hex(ct).toUpperCase()).toBe(want);
+    expect(Array.from(aeadDecrypt(k, n, ad, ct))).toEqual(Array.from(pt));
+  });
+
+  // Vectors from LWC_XOF_KAT_128_512.txt (ascon-c); all 1,025 were checked once outside the suite.
+  test.each([
+    [0, "473D5E6164F58B39DFD84AACDB8AE42EC2D91FED33388EE0D960D9B3993295C6AD77855A5D3B13FE6AD9E6098988373AF7D0956D05A8F1665D2C67D1A3AD10FF"],
+    [8, "8D1886F5D3EC4AF8D15B44BC62B74DA6EA91BC28FB82F9C34079B5ED6E38B6C951803D7DFB3C5E512A0EF5E4060062A6FD067F9C73EF9BEE527411BDA67FC896"],
+    [17, "233AF64F97CA9BD97BAE06270571E57215C5CB5BA4038536C5C128DA1D3A379AE13DA3E54546A1499014CA03F2EEE10B7AA930FAA58A3994FD4BCC71F6CB1927"],
+  ])("Ascon-XOF128 KAT, %i-byte message, 64-byte output", (len, want) => {
+    expect(hex(xof(seq(len), 64)).toUpperCase()).toBe(want);
   });
 
   test("AEAD round-trips and rejects a tampered tag or AD", () => {
@@ -97,12 +120,110 @@ describe("L4 seekable counter lane", () => {
     expect(seek.process(p2).status).toBe("rejected");
   });
 
-  test("packets from an erased epoch are rejected (forward secrecy)", () => {
+  test("gap inside an epoch costs no stall; skipping whole epochs stalls on extra ratchets", () => {
+    const { tx, seek } = setup();
+    const pkts = emitN(tx, 4 * L);
+    seek.process(pkts[0]);
+    const inEpoch = seek.process(pkts[5]);
+    expect(inEpoch.status).toBe("recovered");
+    expect(inEpoch.stall).toBe(0);
+    const oneEpoch = seek.process(pkts[L + 2]); // next epoch: its one ratchet is normal work
+    expect(oneEpoch.stall).toBe(0);
+    const threeEpochs = seek.process(pkts[3 * L + 1]); // skips epoch 2 entirely
+    expect(threeEpochs.status).toBe("recovered");
+    expect(threeEpochs.stall).toBeGreaterThan(0);
+    expect(threeEpochs.lat).toBeGreaterThan(threeEpochs.stall);
+  });
+
+  test("late packet from the previous epoch is accepted once inside the grace window", () => {
+    const { tx, seek } = setup();
+    const pkts = emitN(tx, L + 2);
+    pkts.slice(0, L - 1).forEach((p) => seek.process(p)); // last packet of epoch 0 is held back
+    expect(seek.process(pkts[L]).status).toBe("recovered"); // epoch 1 starts (gap: L-1 missing)
+    expect(seek.memory()).toBe(6);
+    // A forgery aimed at the missing offset fails and does not burn its replay bit.
+    expect(seek.process({ seek: { hdr: seekHdr(0, L - 1), ct: junk() } }).status).toBe("failed");
+    const late = seek.process(pkts[L - 1]);
+    expect(late.status).toBe("recovered");
+    expect(late.pt).toBe(pkts[L - 1].reading);
+    expect(seek.process(pkts[L - 1]).status).toBe("rejected"); // replay in grace
+    expect(seek.process(pkts[3]).status).toBe("rejected"); // already accepted in epoch 0
+    expect(seek.process(pkts[L + 1]).status).toBe("decrypted");
+  });
+
+  test("previous epoch is erased once the grace window closes (forward secrecy)", () => {
+    const { tx, seek } = setup();
+    const pkts = emitN(tx, 2 * L);
+    pkts.slice(0, L - 1).forEach((p) => seek.process(p));
+    const g = graceFor(L);
+    pkts.slice(L, L + g + 1).forEach((p) => seek.process(p)); // past the grace offset
+    expect(seek.prev).toBeNull();
+    expect(seek.memory()).toBe(4);
+    expect(seek.process(pkts[L - 1]).status).toBe("rejected");
+  });
+
+  test("a jump into the new epoch past the grace offset erases the old epoch at once", () => {
+    const { tx, seek } = setup();
+    const pkts = emitN(tx, 2 * L);
+    seek.process(pkts[0]);
+    seek.process(pkts[L + graceFor(L)]);
+    expect(seek.prev).toBeNull();
+    expect(seek.process(pkts[1]).status).toBe("rejected");
+  });
+
+  test("epochs skipped over entirely get no grace window", () => {
+    const { tx, seek } = setup();
+    const pkts = emitN(tx, 3 * L);
+    seek.process(pkts[0]);
+    seek.process(pkts[2 * L]); // epoch 0 -> 2, epoch 1 never seen
+    expect(seek.prev).toBeNull();
+    expect(seek.process(pkts[L + 1]).status).toBe("rejected");
+    expect(seek.process(pkts[1]).status).toBe("rejected");
+  });
+
+  test("leak during grace exposes both the previous and the current epoch", () => {
     const { tx, seek } = setup();
     const pkts = emitN(tx, L + 1);
-    seek.process(pkts[L]); // jump into epoch 1
-    expect(seek.e).toBe(1);
-    expect(seek.process(pkts[3]).status).toBe("rejected");
+    pkts.slice(0, L).forEach((p) => seek.process(p));
+    seek.process(pkts[L]);
+    const history = new Map(pkts.map((p) => [p.i, p]));
+    expect(seek.leak(history).idx).toHaveLength(L + 1);
+  });
+});
+
+describe("L1 no-recovery baseline", () => {
+  test("a duplicate or forged packet does not desync it", () => {
+    const seed = seq(16, 7);
+    const tx = new Sender(seed, L), l1 = new NoRecovery(seed);
+    const [p0, p1, p2] = emitN(tx, 3);
+    expect(l1.process(p0).status).toBe("decrypted");
+    expect(l1.process(p0).status).toBe("failed");
+    expect(l1.process({ chain: { hdr: chainHdr(1), ct: junk() } }).status).toBe("failed");
+    expect(l1.process(p1).status).toBe("decrypted");
+    expect(l1.process(p2).status).toBe("decrypted");
+  });
+
+  test("a genuine loss still desyncs it for good", () => {
+    const seed = seq(16, 7);
+    const tx = new Sender(seed, L), l1 = new NoRecovery(seed);
+    const [p0, , p2, p3] = emitN(tx, 4);
+    l1.process(p0);
+    expect(l1.process(p2).status).toBe("failed");
+    expect(l1.process(p3).status).toBe("failed");
+  });
+});
+
+describe("L2 cache lane", () => {
+  test("a forged packet does not evict the past states late packets need", () => {
+    const seed = seq(16, 7);
+    const tx = new Sender(seed, L), l2 = new CacheLane(seed, CACHE_WINDOW);
+    const [p0, p1, p2] = emitN(tx, 3);
+    l2.process(p0);
+    expect(l2.process(p2).status).toBe("recovered");
+    const before = [...l2.cache.keys()];
+    expect(l2.process({ chain: { hdr: chainHdr(5), ct: junk() } }).status).toBe("failed");
+    expect([...l2.cache.keys()]).toEqual(before);
+    expect(l2.process(p1).status).toBe("recovered");
   });
 });
 
@@ -126,5 +247,34 @@ describe("L3 skipped-key lane", () => {
     expect(skip.skipped.size).toBe(1);
     expect(skip.process(p1).status).toBe("recovered");
     expect(skip.skipped.size).toBe(0);
+  });
+});
+
+describe("Sim channel and bookkeeping", () => {
+  const run = (sim, forces, cfg = {}) => forces.forEach((force) => sim.step({ loss: 0, burst: false, disorder: 0, ...cfg, force }));
+
+  test("rejected replays and duplicates never flip a lane's sync badge", () => {
+    const sim = new Sim(32);
+    run(sim, Array.from({ length: 30 }, (_, i) => (i > 20 ? { replay: true } : i === 15 ? { dup: true } : {})));
+    const injected = sim.events.filter((e) => e.kind === "replay" || e.kind === "dup");
+    expect(injected.length).toBeGreaterThan(0);
+    injected.forEach((e) => e.res.forEach((r) => expect(r.sync).toBe("SYNCED")));
+    sim.stats.forEach((s) => { expect(s.acc).toBe(0); expect(s.fail).toBe(0); });
+  });
+
+  test("'reorder next' while a packet is already held releases it instead of being ignored", () => {
+    const sim = new Sim(32);
+    run(sim, [{}, { reorder: true }, { reorder: true }, {}]);
+    expect(sim.events.map((e) => `${e.kind}${e.pkt.i}`)).toEqual(["normal0", "held1", "late1", "held2", "normal3", "late2"]);
+    sim.stats.slice(1).forEach((s) => expect(s.dec + s.rec).toBe(4));
+  });
+
+  test("no key/nonce reuse and no accepted replays under a harsh channel", () => {
+    const sim = new Sim(8);
+    for (let i = 0; i < 600; i++) sim.step({ loss: 0.4, burst: true, disorder: 0.3, force: i % 25 === 24 ? { replay: true, dup: true } : {} });
+    expect(sim.sender.reuse.count).toBe(0);
+    sim.reuse.forEach((r) => expect(r.count).toBe(0));
+    sim.stats.forEach((s) => expect(s.acc).toBe(0));
+    expect(sim.csv()).not.toMatch(/NaN|undefined/);
   });
 });

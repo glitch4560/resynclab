@@ -12,7 +12,7 @@ const findings = (sim, leak, sweep) => {
   const [l1, l2, l3, l4] = sim.stats;
   const d = sim.delivered;
   const out = [
-    `Proposed lane (L4): ${pct(l4, d)}% success, ${l4.stall} stall cycles, constant ${l4.maxMem} stored secrets.`,
+    `Proposed lane (L4): ${pct(l4, d)}% success, ${l4.stall} stall cycles, at most ${l4.maxMem} stored secrets (bounded).`,
     `Existing fixes spent ${l2.stall.toLocaleString()} (L2) and ${l3.stall.toLocaleString()} (L3) stall cycles on the same channel; L3 held up to ${l3.maxMem} secrets.`,
     l1.fail ? `Without recovery (L1) success fell to ${pct(l1, d)}% after the first loss.` : "No channel losses yet, so the methods have not been separated.",
   ];

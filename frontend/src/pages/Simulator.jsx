@@ -41,19 +41,28 @@ export default function Simulator() {
 
   const step = useCallback((n = 1) => {
     const p = params.current;
-    const force = { ...p.armed, ...(scriptRef.current.shift() || {}) };
-    if (Object.keys(p.armed).length) { setArmed({}); p.armed = {}; }
+    const armed = p.armed;
+    if (Object.keys(armed).length) { setArmed({}); p.armed = {}; }
     for (let k = 0; k < n; k++) {
-      simRef.current.step({ loss: p.loss / 100, burst: p.burst, disorder: p.disorder / 100, force: k === 0 ? force : {} });
+      // One script entry per packet, so "packet #3 is lost" holds at any stream speed.
+      const force = { ...(k === 0 ? armed : {}), ...(scriptRef.current.shift() || {}) };
+      simRef.current.step({ loss: p.loss / 100, burst: p.burst, disorder: p.disorder / 100, force });
     }
     setTick((t) => t + 1);
   }, []);
 
   useEffect(() => {
     if (!running) return undefined;
+    // Ticks are at least 150 ms apart; carry the fractional packet count so the average rate is
+    // exactly `speed` pkt/s (rounding per tick made 7, 8 and 9 pkt/s all run at 6.7).
     const ms = Math.max(150, 1000 / speed);
-    const n = Math.max(1, Math.round((speed * ms) / 1000));
-    const id = setInterval(() => step(n), ms);
+    let owed = 0;
+    const id = setInterval(() => {
+      owed += (speed * ms) / 1000;
+      const n = Math.floor(owed + 1e-9);
+      owed -= n;
+      if (n) step(n);
+    }, ms);
     return () => clearInterval(id);
   }, [running, speed, step]);
 

@@ -87,8 +87,9 @@ class NoRecovery {
   process(pkt) {
     const kn = chainKN(this.s);
     const pt = tryDec(kn, pkt.chain);
-    this.s = chainStep(this.s);
-    if (pt) return { status: "decrypted", pt, kn, lat: 0, stall: 0, sync: "SYNCED" };
+    // Advance only on a verified packet: duplicates, replays and forgeries leave the state alone.
+    // A genuine loss still desyncs this lane for good, since it never looks ahead.
+    if (pt) { this.s = chainStep(this.s); return { status: "decrypted", pt, kn, lat: 0, stall: 0, sync: "SYNCED" }; }
     return { status: "failed", lat: 0, stall: 0, sync: "DESYNCED" };
   }
   memory() { return 1; }
@@ -124,19 +125,23 @@ class CacheLane {
       c.used = true;
       return { status: "recovered", pt: p2, kn: k2, lat: extra, stall: extra, sync: "SYNCED", note: "late packet decrypted from cache" };
     }
-    this.remember(this.pos, this.s, false);
+    // Look ahead in temporaries and touch the cache only once a tag verifies, so a forged packet
+    // cannot push the past states that late packets still need out of the window.
+    const pending = [[this.pos, this.s]];
     let s = this.s;
     for (let k = 1; k <= this.W; k++) {
       s = chainStep(s);
       const rk = counter.rounds;
       const k2 = chainKN(s);
       const p2 = tryDec(k2, pkt.chain);
-      this.remember(this.pos + k, s, !!p2);
       if (p2) {
+        for (const [idx, ps] of pending) this.remember(idx, ps, false);
+        this.remember(this.pos + k, s, true);
         this.s = chainStep(s); this.pos += k + 1;
         const extra = rk - r0;
         return { status: "recovered", pt: p2, kn: k2, lat: extra, stall: extra, sync: "RESYNCING", note: `trial-decrypted ${k} step(s) ahead` };
       }
+      pending.push([this.pos + k, s]);
     }
     return { status: "failed", lat: 0, stall: counter.rounds - r0, sync: "DESYNCED", note: "no match in cache or lookahead window" };
   }
@@ -193,10 +198,19 @@ class SkipLane {
   }
 }
 
+// Grace window: after moving to epoch e+1 the receiver keeps epoch e's base and Δ (not its ratchet
+// key E) until it has received this many packets' worth of offsets in the new epoch, so a packet
+// that was merely reordered across the boundary is not lost. Then they are erased. Capped at half
+// an epoch so the grace never outlives the epoch it serves.
+export const GRACE_PKTS = 4;
+export const graceFor = (L) => Math.max(1, Math.min(GRACE_PKTS, L >> 1));
+
 class SeekLane {
   constructor(seed, L) {
     this.E = epochInit(seed); this.e = 0; this.p = epochParams(this.E);
     this.s = this.p.base; this.next = 0; this.L = L; this.mul = mulCycles(L); this.seen = new Set();
+    this.grace = graceFor(L);
+    this.prev = null; // { p, seen } of epoch e-1 while its grace window is open
   }
   // Every path computes candidate state in temporaries, checks the AEAD tag, and only then
   // commits. A forged header therefore cannot ratchet epochs forward (erasing keys the honest
@@ -205,7 +219,15 @@ class SeekLane {
     const e = r32(pkt.seek.hdr, 0), j = r32(pkt.seek.hdr, 4);
     const reject = (note) => ({ status: "rejected", lat: 0, stall: 0, sync: "SYNCED", note });
     if (j >= this.L) return reject("counter outside epoch range");
-    if (e < this.e) return reject("epoch key already erased (forward secrecy)");
+    if (e < this.e) {
+      if (e !== this.e - 1 || !this.prev) return reject("epoch key already erased (forward secrecy)");
+      if (this.prev.seen.has(j)) return reject("replay bitmap hit (previous epoch)");
+      const kn = { key: seekKey(seekState(this.prev.p, j)), nonce: seekNonce(e, j) };
+      const pt = tryDec(kn, pkt.seek);
+      if (!pt) return { status: "failed", lat: 0, stall: 0, sync: "SYNCED", note: "tag check failed; state unchanged" };
+      this.prev.seen.add(j);
+      return { status: "recovered", pt, kn, lat: this.mul, stall: 0, sync: "SEEK_DIRECT", seek: true, note: "late packet from the previous epoch, accepted inside the grace window" };
+    }
     const ahead = e - this.e;
     if (ahead > MAX_EPOCH_SKIP) return reject(`epoch more than ${MAX_EPOCH_SKIP} ahead; refused without ratcheting`);
 
@@ -218,39 +240,58 @@ class SeekLane {
       return { status: "recovered", pt, kn, lat: this.mul, stall: 0, sync: "SEEK_DIRECT", seek: true, note: "late packet, seek lane computed state from counter" };
     }
 
-    const r0 = counter.rounds;
-    let E = this.E, p = this.p;
-    if (ahead > 0) { for (let k = 0; k < ahead; k++) E = ratchet(E); p = epochParams(E); }
+    // The ratchet and epoch derivation run on the shared Ascon core, so they block the main
+    // pipeline. One ratchet per epoch boundary is normal operation; every extra ratchet forced by
+    // skipping whole epochs is recovery work and counts as stall. Only the seek itself (adder +
+    // shift-add multiplier) runs in the side lane without stalling.
+    let E = this.E, p = this.p, extraRatchet = 0;
+    if (ahead > 0) {
+      for (let k = 0; k < ahead; k++) { const r = counter.rounds; E = ratchet(E); if (k > 0) extraRatchet += counter.rounds - r; }
+      p = epochParams(E);
+    }
     const inOrder = (ahead === 0 && j === this.next) || (ahead === 1 && j === 0 && this.next === this.L);
     const s = ahead === 0 && j === this.next ? this.s : seekState(p, j);
-    const extra = counter.rounds - r0 + (inOrder ? 0 : this.mul);
+    const extra = inOrder ? 0 : extraRatchet + this.mul;
     const kn = { key: seekKey(s), nonce: seekNonce(e, j) };
     const pt = tryDec(kn, pkt.seek);
     if (!pt) return { status: "failed", lat: 0, stall: 0, sync: "SYNCED", note: "tag check failed; state unchanged" };
 
-    if (ahead > 0) { this.E = E; this.e = e; this.p = p; this.seen = new Set(); }
+    if (ahead > 0) {
+      // Only the epoch just left gets a grace window; epochs skipped over entirely are never held.
+      this.prev = ahead === 1 ? { p: this.p, seen: this.seen } : null;
+      this.E = E; this.e = e; this.p = p; this.seen = new Set();
+    }
     this.s = (s + p.delta) % MOD; this.next = j + 1;
     this.seen.add(j);
+    if (this.prev && this.next > this.grace) this.prev = null; // grace over: erase epoch e-1
     if (inOrder) return { status: "decrypted", pt, kn, lat: 0, stall: 0, sync: "SYNCED" };
-    return { status: "recovered", pt, kn, lat: extra, stall: 0, sync: "SEEK_DIRECT", seek: true, note: "gap: seek lane computed state from counter" };
+    return {
+      status: "recovered", pt, kn, lat: extra, stall: extraRatchet, sync: "SEEK_DIRECT", seek: true,
+      note: extraRatchet ? `gap: ratcheted ${ahead - 1} extra epoch(s) on the Ascon core, then seeked` : "gap: seek lane computed state from counter",
+    };
   }
-  memory() { return 4; }
+  // E, base, Δ and the current state s; plus the previous epoch's base and Δ during a grace window.
+  memory() { return this.prev ? 6 : 4; }
   leak(history) {
     const idx = [];
-    for (let j = 0; j < this.next; j++) {
-      const i = this.e * this.L + j;
-      const p = history.get(i);
-      if (p && tryDec({ key: seekKey(seekState(this.p, j)), nonce: seekNonce(this.e, j) }, p.seek)) idx.push(i);
+    const epochs = this.prev ? [[this.e - 1, this.prev.p], [this.e, this.p]] : [[this.e, this.p]];
+    for (const [e, p] of epochs) {
+      for (let j = 0; j < this.L; j++) {
+        const i = e * this.L + j;
+        const pk = history.get(i);
+        if (pk && tryDec({ key: seekKey(seekState(p, j)), nonce: seekNonce(e, j) }, pk.seek)) idx.push(i);
+      }
     }
-    return { idx, note: `Only the current epoch (≤ ${this.L} packets) is exposed. Older epoch keys were erased by the one-way ratchet.` };
+    const grace = this.prev ? ` A grace window is open, so the previous epoch's base and Δ are still held and that epoch is exposed too.` : "";
+    return { idx, note: `The whole current epoch (up to ${this.L} packets, including ones not sent yet) is exposed, because base and Δ give every state in it.${grace} Older epochs were erased by the one-way ratchet; later epochs are exposed too, as in every lane, since nothing here gives post-compromise security.` };
   }
 }
 
 export const LANES = [
   { id: "none", tag: "L1", name: "No recovery", sub: "Sequential chain, no resync. One loss breaks every later packet.", color: "#f43f5e", print: "#e11d48" },
   { id: "cache", tag: "L2", name: "Caching past states", sub: `Keeps a window of ${CACHE_WINDOW} past states and trial-decrypts ahead to catch up.`, color: "#f59e0b", print: "#d97706" },
-  { id: "skip", tag: "L3", name: "SINGLETON-style skipped keys", sub: "Packet carries its chain position. Receiver derives and stores keys for skipped packets.", color: "#8b5cf6", print: "#7c3aed" },
-  { id: "seek", tag: "L4", name: "Proposed: seekable counter lane", sub: "Second execution lane computes the missing state from the counter in O(1). Main pipeline never stalls.", color: "#00f0ff", print: "#0e7490", proposed: true },
+  { id: "skip", tag: "L3", name: "Skipped-message keys", sub: "Packet carries its chain position. Receiver derives and stores keys for skipped packets (as in Signal's Double Ratchet).", color: "#8b5cf6", print: "#7c3aed" },
+  { id: "seek", tag: "L4", name: "Proposed: seekable counter lane", sub: "A side lane computes the missing state from the counter in O(log L) multiplier steps. No stall for gaps inside an epoch; skipping whole epochs costs extra ratchets. The previous epoch stays readable for a short grace window, then is erased.", color: "#00f0ff", print: "#0e7490", proposed: true },
 ];
 
 const newStats = () => ({ dec: 0, rec: 0, fail: 0, drop: 0, lastLat: 0, sumLat: 0, nLat: 0, maxLat: 0, stall: 0, mem: 1, maxMem: 1, sync: "SYNCED", rej: 0, acc: 0, late: 0, lateLost: 0 });
@@ -290,8 +331,13 @@ export class Sim {
     if (drop) { this.dropped++; out.push(["dropped", pkt]); }
     else {
       const rnd = Math.random() < disorder ? (Math.random() < 0.5 ? "reorder" : "dup") : null;
-      const reorder = !this.held && (force.reorder || rnd === "reorder");
-      if (reorder) { out.push(["held", pkt]); this.held = pkt; }
+      // Random disorder holds at most one packet at a time; an explicit "reorder next" releases the
+      // packet already held (it arrives late now) so the request is never silently ignored.
+      const reorder = force.reorder || (!this.held && rnd === "reorder");
+      if (reorder) {
+        if (this.held) out.push(["late", this.held]);
+        out.push(["held", pkt]); this.held = pkt;
+      }
       else {
         out.push(["normal", pkt]);
         if (this.held) { out.push(["late", this.held]); this.held = null; }
@@ -329,10 +375,13 @@ export class Sim {
         if (status === "recovered") { st.lastLat = r.lat; st.sumLat += r.lat; st.nLat++; st.maxLat = Math.max(st.maxLat, r.lat); }
       } else if (r.pt) { status = "replayed"; st.acc++; }
       else { status = "rejected"; st.rej++; }
-      st.stall += r.stall; st.sync = r.sync;
+      st.stall += r.stall;
+      // An injected duplicate/replay that the lane rejects leaves its state untouched, so it must not
+      // flip the sync badge either (e.g. a replay older than L2's window used to show DESYNCED).
+      if (first || r.pt) st.sync = r.sync;
       if (r.kn) this.reuse[k].add(r.kn, pkt.i);
       st.mem = lane.memory(); st.maxMem = Math.max(st.maxMem, st.mem);
-      return { status, lat: r.lat, stall: r.stall, sync: r.sync, pt: r.pt || null, mem: st.mem, seek: !!r.seek, note: r.note || "" };
+      return { status, lat: r.lat, stall: r.stall, sync: st.sync, pt: r.pt || null, mem: st.mem, seek: !!r.seek, note: r.note || "" };
     });
     const ev = { id: this.evSeq++, kind, pkt, res };
     this.events.push(ev);
@@ -364,4 +413,4 @@ export class Sim {
 }
 
 // Exported for unit tests.
-export { Sender, SkipLane, SeekLane };
+export { Sender, NoRecovery, CacheLane, SkipLane, SeekLane };

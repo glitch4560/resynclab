@@ -9,7 +9,7 @@ const exposure = (k, s, L) => {
   if (k === 0) return { text: "None (chain broken)", bad: false };
   if (k === 1) return { text: `${s.mem - 1} past states`, bad: s.mem > 1 };
   if (k === 2) return { text: `${s.mem - 1} skipped keys`, bad: s.mem > 1 };
-  return { text: `Current epoch only (≤${L})`, bad: false };
+  return { text: s.mem > 4 ? `Current + previous epoch (grace)` : `Current epoch only (≤${L})`, bad: s.mem > 4 };
 };
 
 const Stat = ({ label, value, tone, testId }) => (
