@@ -1,11 +1,8 @@
 /**
  * @jest-environment node
  */
-import { webcrypto } from "crypto";
 import { aeadEncrypt, aeadDecrypt, xof } from "./ascon";
-
-// Sim seeds itself from Web Crypto, which browsers provide but CRA's Jest environment does not.
-if (!globalThis.crypto) globalThis.crypto = webcrypto;
+// Web Crypto / TextEncoder globals for Jest come from src/setupTests.js.
 import { Sim, Sender, NoRecovery, CacheLane, SkipLane, SeekLane, MAX_EPOCH_SKIP, CACHE_WINDOW, graceFor, hex } from "./sim";
 
 const seq = (n, start = 0) => Uint8Array.from({ length: n }, (_, i) => (start + i) & 255);
@@ -276,5 +273,15 @@ describe("Sim channel and bookkeeping", () => {
     sim.reuse.forEach((r) => expect(r.count).toBe(0));
     sim.stats.forEach((s) => expect(s.acc).toBe(0));
     expect(sim.csv()).not.toMatch(/NaN|undefined/);
+  });
+
+  test("CSV export quotes every field so each row keeps exactly 13 columns", () => {
+    const sim = new Sim(8);
+    run(sim, [{}, { drop: true }, { reorder: true }, {}, { dup: true }, { replay: true }, {}]);
+    sim.events[0].res[0].note = 'tricky, "quoted"\nnote'; // worst case for a naive join
+    const field = /"(?:[^"]|"")*"/g;
+    const [head, ...rows] = sim.csv().split(/\n(?=")/);
+    expect(head.split(",")).toHaveLength(13);
+    rows.forEach((row) => expect(row.match(field)).toHaveLength(13));
   });
 });

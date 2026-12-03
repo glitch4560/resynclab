@@ -65,7 +65,19 @@ Import this repository into Vercel and use:
 | Build command | `yarn build` |
 | Output directory | `build` |
 
-The simulator currently runs entirely in the browser and does not require environment variables or the backend.
+The simulator currently runs entirely in the browser and does not require environment variables or the backend. The page loads no third-party analytics or tracking scripts.
+
+## Optional backend
+
+The optional backend is a private service API, not a browser-facing endpoint. Configure `MONGO_URL`, `DB_NAME`, `SERVICE_API_TOKEN` (at least 32 characters), and comma-separated explicit `CORS_ORIGINS` on the server before startup (see `backend/.env.example`). Keep the bearer token only in a trusted server-side caller; never add it to frontend environment variables or static assets. The status endpoints reject requests without that token.
+
+Run the backend tests from a virtual environment:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pytest backend\test_server.py
+```
 
 ## Project structure
 

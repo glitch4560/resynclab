@@ -406,7 +406,12 @@ export class Sim {
     const rows = ["event,seq,epoch,epoch_offset,channel,lane,status,sync_state,recovery_cycles,stall_cycles,stored_secrets,note,reading"];
     for (const ev of this.events) {
       const p = ev.pkt;
-      ev.res.forEach((r, k) => rows.push([ev.id, p.i, p.e, p.j, ev.kind, LANES[k].id, r.status, r.sync, r.lat, r.stall, r.mem, `"${r.note}"`, `"${p.reading}"`].join(",")));
+      ev.res.forEach((r, k) => {
+        const fields = [ev.id, p.i, p.e, p.j, ev.kind, LANES[k].id, r.status, r.sync, r.lat, r.stall, r.mem, r.note, p.reading];
+        // Quote every field and double embedded quotes (RFC 4180), so notes or readings with
+        // commas, quotes or newlines cannot break or shift columns.
+        rows.push(fields.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","));
+      });
     }
     return rows.join("\n");
   }
