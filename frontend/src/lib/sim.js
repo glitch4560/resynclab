@@ -4,6 +4,10 @@ const MOD = 1n << 128n;
 export const mulCycles = (L) => Math.max(1, Math.ceil(Math.log2(L)));
 export const CACHE_WINDOW = 8;
 export const MAX_SKIP = 256;
+// Bounds the ratchet work one packet can trigger. Verification happens before commit, so this
+// only limits CPU spent on forged far-future headers; outages longer than this many epochs
+// need an out-of-band resync.
+export const MAX_EPOCH_SKIP = 64;
 const HISTORY = 3000;
 const te = new TextEncoder();
 const td = new TextDecoder();
@@ -162,16 +166,20 @@ class SkipLane {
     if (i - this.n > this.max) return { status: "failed", lat: 0, stall: 0, sync: "DESYNCED" };
     const gap = i - this.n;
     const r0 = counter.rounds;
-    while (this.n < i) {
-      this.skipped.set(this.n, chainKN(this.s));
-      this.s = chainStep(this.s); this.n++;
+    // Derive forward into temporaries; commit skipped keys and the chain position only once the
+    // tag verifies, so a forged index cannot burn chain state or flood the skipped-key store.
+    const pending = [];
+    let s = this.s;
+    for (let n = this.n; n < i; n++) { pending.push([n, chainKN(s)]); s = chainStep(s); }
+    const extra = counter.rounds - r0;
+    const kn = chainKN(s);
+    const pt = tryDec(kn, pkt.chain);
+    if (!pt) return { status: "failed", lat: 0, stall: extra, sync: "SYNCED", note: "tag check failed; state unchanged" };
+    for (const [n, k] of pending) {
+      this.skipped.set(n, k);
       if (this.skipped.size > this.max) this.skipped.delete(this.skipped.keys().next().value);
     }
-    const extra = counter.rounds - r0;
-    const kn = chainKN(this.s);
-    const pt = tryDec(kn, pkt.chain);
-    this.s = chainStep(this.s); this.n++;
-    if (!pt) return { status: "failed", lat: 0, stall: extra, sync: "DESYNCED" };
+    this.s = chainStep(s); this.n = i + 1;
     return { status: gap ? "recovered" : "decrypted", pt, kn, lat: extra, stall: extra, sync: gap ? "RESYNCING" : "SYNCED" };
   }
   memory() { return this.skipped.size + 1; }
@@ -190,39 +198,40 @@ class SeekLane {
     this.E = epochInit(seed); this.e = 0; this.p = epochParams(this.E);
     this.s = this.p.base; this.next = 0; this.L = L; this.mul = mulCycles(L); this.seen = new Set();
   }
-  advance(n) {
-    for (let k = 0; k < n; k++) { this.E = ratchet(this.E); this.e++; }
-    this.p = epochParams(this.E); this.s = this.p.base; this.next = 0; this.seen = new Set();
-  }
+  // Every path computes candidate state in temporaries, checks the AEAD tag, and only then
+  // commits. A forged header therefore cannot ratchet epochs forward (erasing keys the honest
+  // stream still needs), move the counter, or mark replay bits.
   process(pkt) {
     const e = r32(pkt.seek.hdr, 0), j = r32(pkt.seek.hdr, 4);
-    if (e < this.e) return { status: "rejected", lat: 0, stall: 0, sync: "SYNCED", note: "epoch key already erased (forward secrecy)" };
-    if (e === this.e && j < this.next) {
-      if (this.seen.has(j)) return { status: "rejected", lat: 0, stall: 0, sync: "SYNCED", note: "replay bitmap hit" };
+    const reject = (note) => ({ status: "rejected", lat: 0, stall: 0, sync: "SYNCED", note });
+    if (j >= this.L) return reject("counter outside epoch range");
+    if (e < this.e) return reject("epoch key already erased (forward secrecy)");
+    const ahead = e - this.e;
+    if (ahead > MAX_EPOCH_SKIP) return reject(`epoch more than ${MAX_EPOCH_SKIP} ahead; refused without ratcheting`);
+
+    if (ahead === 0 && j < this.next) {
+      if (this.seen.has(j)) return reject("replay bitmap hit");
       const kn = { key: seekKey(seekState(this.p, j)), nonce: seekNonce(e, j) };
       const pt = tryDec(kn, pkt.seek);
-      if (!pt) return { status: "failed", lat: 0, stall: 0, sync: "SYNCED" };
+      if (!pt) return { status: "failed", lat: 0, stall: 0, sync: "SYNCED", note: "tag check failed; state unchanged" };
       this.seen.add(j);
       return { status: "recovered", pt, kn, lat: this.mul, stall: 0, sync: "SEEK_DIRECT", seek: true, note: "late packet, seek lane computed state from counter" };
     }
-    const rollover = e === this.e + 1 && j === 0 && this.next === this.L;
-    if (rollover || (e === this.e && j === this.next)) {
-      if (rollover) this.advance(1);
-      const kn = { key: seekKey(this.s), nonce: seekNonce(e, j) };
-      const pt = tryDec(kn, pkt.seek);
-      this.s = (this.s + this.p.delta) % MOD; this.next = j + 1;
-      if (pt) this.seen.add(j);
-      return pt ? { status: "decrypted", pt, kn, lat: 0, stall: 0, sync: "SYNCED" } : { status: "failed", lat: 0, stall: 0, sync: "DESYNCED" };
-    }
+
     const r0 = counter.rounds;
-    if (e > this.e) this.advance(e - this.e);
-    const s = seekState(this.p, j);
-    const extra = counter.rounds - r0 + this.mul;
+    let E = this.E, p = this.p;
+    if (ahead > 0) { for (let k = 0; k < ahead; k++) E = ratchet(E); p = epochParams(E); }
+    const inOrder = (ahead === 0 && j === this.next) || (ahead === 1 && j === 0 && this.next === this.L);
+    const s = ahead === 0 && j === this.next ? this.s : seekState(p, j);
+    const extra = counter.rounds - r0 + (inOrder ? 0 : this.mul);
     const kn = { key: seekKey(s), nonce: seekNonce(e, j) };
     const pt = tryDec(kn, pkt.seek);
-    this.s = (s + this.p.delta) % MOD; this.next = j + 1;
-    if (!pt) return { status: "failed", lat: extra, stall: 0, sync: "DESYNCED" };
+    if (!pt) return { status: "failed", lat: 0, stall: 0, sync: "SYNCED", note: "tag check failed; state unchanged" };
+
+    if (ahead > 0) { this.E = E; this.e = e; this.p = p; this.seen = new Set(); }
+    this.s = (s + p.delta) % MOD; this.next = j + 1;
     this.seen.add(j);
+    if (inOrder) return { status: "decrypted", pt, kn, lat: 0, stall: 0, sync: "SYNCED" };
     return { status: "recovered", pt, kn, lat: extra, stall: 0, sync: "SEEK_DIRECT", seek: true, note: "gap: seek lane computed state from counter" };
   }
   memory() { return 4; }
@@ -353,3 +362,6 @@ export class Sim {
     return rows.join("\n");
   }
 }
+
+// Exported for unit tests.
+export { Sender, SkipLane, SeekLane };

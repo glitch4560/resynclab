@@ -45,6 +45,14 @@ Create a production build:
 corepack yarn build
 ```
 
+Run the unit tests (Ascon known-answer vectors and forged-packet tests for the receiver lanes):
+
+```powershell
+$env:CI = 'true'; corepack yarn test --watchAll=false
+```
+
+Node.js 25 and later no longer bundle Corepack. On those versions use `npx yarn@1.22.22` in place of `corepack yarn`.
+
 ## Deploy the frontend to Vercel
 
 Import this repository into Vercel and use:
