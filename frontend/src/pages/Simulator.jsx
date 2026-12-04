@@ -28,6 +28,7 @@ export default function Simulator() {
   const [speed, setSpeed] = useState(6);
   const [loss, setLoss] = useState(10);
   const [burst, setBurst] = useState(false);
+  const [outages, setOutages] = useState(false);
   const [armed, setArmed] = useState({});
   const [disorder, setDisorder] = useState(0);
   const [sweep, setSweep] = useState(null);
@@ -37,7 +38,7 @@ export default function Simulator() {
   const [scenario, setScenario] = useState(null);
   const scriptRef = useRef([]);
   const params = useRef({});
-  params.current = { loss, burst, armed, disorder };
+  params.current = { loss, burst, armed, disorder, outages };
 
   const step = useCallback((n = 1) => {
     const p = params.current;
@@ -46,7 +47,7 @@ export default function Simulator() {
     for (let k = 0; k < n; k++) {
       // One script entry per packet, so "packet #3 is lost" holds at any stream speed.
       const force = { ...(k === 0 ? armed : {}), ...(scriptRef.current.shift() || {}) };
-      simRef.current.step({ loss: p.loss / 100, burst: p.burst, disorder: p.disorder / 100, force });
+      simRef.current.step({ loss: p.loss / 100, burst: p.burst, disorder: p.disorder / 100, outages: p.outages, force });
     }
     setTick((t) => t + 1);
   }, []);
@@ -76,7 +77,7 @@ export default function Simulator() {
   const arm = (key) => setArmed((a) => ({ ...a, [key]: true }));
   const runScenario = (id) => {
     const s = SCENARIOS.find((x) => x.id === id);
-    setLoss(s.set.loss); setBurst(s.set.burst); setDisorder(s.set.disorder); setSpeed(s.set.speed); setArmed({});
+    setLoss(s.set.loss); setBurst(s.set.burst); setOutages(!!s.set.outages); setDisorder(s.set.disorder); setSpeed(s.set.speed); setArmed({});
     reset();
     scriptRef.current = s.script.slice();
     setScenario(id);
@@ -128,7 +129,7 @@ export default function Simulator() {
         <div id="controls">
           <ControlBar
             running={running} onStart={() => setRunning(true)} onPause={() => setRunning(false)} onStep={() => step(1)} onReset={() => { scriptRef.current = []; setScenario(null); reset(); }}
-            speed={speed} setSpeed={setSpeed} loss={loss} setLoss={setLoss} burst={burst} setBurst={setBurst}
+            speed={speed} setSpeed={setSpeed} loss={loss} setLoss={setLoss} burst={burst} setBurst={setBurst} outages={outages} setOutages={setOutages}
             armed={armed} onArm={arm} disorder={disorder} setDisorder={setDisorder} canReplay={sim.sent >= 4}
             epochLen={epochLen} onEpoch={onEpoch} onLeak={onLeak} onExport={onExport} onReport={() => setShowReport(true)}
           />
@@ -157,7 +158,7 @@ export default function Simulator() {
         <footer className="micro pt-2 pb-6">Simulation only · Ascon-AEAD128 & Ascon-XOF128 per NIST SP 800-232 · cycles = Ascon permutation rounds (1 round/cycle) + {mulCycles(sim.L)}-cycle shift-add seek (log2 of epoch length)</footer>
       </div>
       {showReport && (
-        <ReportSheet sim={sim} settings={{ loss, burst, disorder }} sweep={sweep} leak={leak} hw={hw}
+        <ReportSheet sim={sim} settings={{ loss, burst, disorder, outages }} sweep={sweep} leak={leak} hw={hw}
           chartData={chartRef.current.data} onClose={() => setShowReport(false)} />
       )}
     </div>

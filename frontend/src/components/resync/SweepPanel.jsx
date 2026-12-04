@@ -39,7 +39,7 @@ const SweepTable = ({ rows }) => (
 );
 
 export const SweepPanel = ({ L, sweep, setSweep }) => {
-  const [cfg, setCfg] = useState({ packets: 300, trials: 2, step: 5, burst: false });
+  const [cfg, setCfg] = useState({ packets: 500, trials: 2, step: 5, burst: false, outages: true });
   const [prog, setProg] = useState(null);
   const cancel = useRef(false);
   const set = (k) => (v) => setCfg((c) => ({ ...c, [k]: v }));
@@ -64,6 +64,10 @@ export const SweepPanel = ({ L, sweep, setSweep }) => {
         <div className="flex flex-col gap-2">
           <span className="micro">Burst loss</span>
           <div className="h-8 flex items-center"><Switch checked={cfg.burst} onCheckedChange={set("burst")} data-testid="sweep-burst-toggle" /></div>
+        </div>
+        <div className="flex flex-col gap-2">
+          <span className="micro">Link outages</span>
+          <div className="h-8 flex items-center"><Switch checked={cfg.outages} onCheckedChange={set("outages")} data-testid="sweep-outages-toggle" /></div>
         </div>
         {prog == null ? (
           <Btn tone="cyan" onClick={run} data-testid="sweep-run-button"><Play size={14} /> Run sweep</Btn>

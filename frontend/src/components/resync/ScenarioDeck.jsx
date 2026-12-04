@@ -10,7 +10,7 @@ export const SCENARIOS = [
   { id: "reorder", title: "Out-of-order", icon: Shuffle, set: base, script: [{}, {}, { reorder: true }, {}, {}, {}, { reorder: true }, {}, { dup: true }], watch: "Packets arrive late and duplicated. L1 desyncs, while L2–L4 accept the late ones and discard the duplicate." },
   { id: "replay", title: "Replay attack", icon: Repeat, set: base, script: [{}, {}, {}, {}, {}, {}, { replay: true }, {}, { replay: true }, {}, { replay: true }], watch: "An attacker re-injects old packets. Every replay should be discarded, and L4 uses its tiny replay bitmap." },
   { id: "outage", title: "Link outage", icon: WifiOff, set: base, script: [{}, {}, {}, {}, { outage: true }, {}, {}, {}], watch: "The sensor goes out of range and 300 packets in a row are lost. This exceeds L2's window and L3's 256-key skip limit, so both desync for good; L4 ratchets about ten epochs ahead and keeps decrypting." },
-  { id: "harsh", title: "Harsh channel", icon: Waves, set: { loss: 25, burst: true, disorder: 10, speed: 10 }, script: [], watch: "25% bursty loss plus disorder. Compare success, stall and stored secrets in the live charts." },
+  { id: "harsh", title: "Harsh channel", icon: Waves, set: { loss: 25, burst: true, disorder: 10, speed: 20, outages: true }, script: [], watch: "25% bursty loss, disorder and occasional 300-packet link outages. L3 survives the losses but desyncs at the first outage; L4 rides through every one." },
 ];
 
 export const ScenarioDeck = ({ active, onRun }) => {

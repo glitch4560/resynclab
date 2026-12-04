@@ -47,6 +47,13 @@ export const ControlBar = (p) => (
       </div>
     </div>
     <div className="flex flex-col gap-2">
+      <span className="micro">Random link outages</span>
+      <div className="flex items-center gap-2 h-8">
+        <Switch data-testid="sim-outages-toggle" checked={p.outages} onCheckedChange={p.setOutages} />
+        <span className="mono text-xs text-slate-600">{p.outages ? "ON · 300 pkts, ~1 per 400" : "OFF"}</span>
+      </div>
+    </div>
+    <div className="flex flex-col gap-2">
       <span className="micro">Inject on next packet</span>
       <div className="flex flex-wrap gap-2">
         {ARM.map(({ key, label, icon: Icon, tone, id }) => (

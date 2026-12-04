@@ -70,7 +70,7 @@ export const ReportSheet = ({ sim, settings, sweep, leak, hw, chartData, onClose
         </header>
         <p className="report-config" data-testid="report-config">
           Ascon-AEAD128 (NIST SP 800-232) · {sim.sent} packets sent, {sim.dropped} dropped ({sim.sent ? ((sim.dropped / sim.sent) * 100).toFixed(1) : 0}%) ·
-          loss {settings.loss}%{settings.burst ? " + burst" : ""} · disorder {settings.disorder}% · epoch length {sim.L}
+          loss {settings.loss}%{settings.burst ? " + burst" : ""}{settings.outages ? " + link outages" : ""} · disorder {settings.disorder}% · epoch length {sim.L}
         </p>
         <h2>Run summary</h2>
         <SummaryTable sim={sim} leak={leak} />

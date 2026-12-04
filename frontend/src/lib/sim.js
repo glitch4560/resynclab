@@ -11,6 +11,9 @@ export const MAX_EPOCH_SKIP = 64;
 // A forced link outage (sensor out of range) drops this many consecutive packets: longer than
 // L3's 256-key skip limit and L2's window, but well inside L4's 64-epoch lookahead.
 export const OUTAGE_PKTS = 300;
+// With random link outages on, each packet has this chance of starting a 300-packet outage
+// (on average one outage every 400 packets).
+export const OUTAGE_RATE = 1 / 400;
 const HISTORY = 3000;
 const te = new TextEncoder();
 const td = new TextDecoder();
@@ -314,7 +317,7 @@ export class Sim {
     this.outcome = this.lanes.map(() => new Map());
     this.order = [];
     this.points = [];
-    this.sent = 0; this.dropped = 0; this.burstLeft = 0;
+    this.sent = 0; this.dropped = 0; this.burstLeft = 0; this.outageLeft = 0; this.outages = 0;
     this.env = { t: 22.5, h: 48, p: 1012.5 };
     this.events = []; this.evMap = new Map(); this.evSeq = 0; this.held = null; this.delivered = 0;
   }
@@ -323,7 +326,7 @@ export class Sim {
     v.t += r() * 0.3; v.h = Math.min(95, Math.max(10, v.h + r())); v.p += r() * 0.4;
     return `S09|T=${v.t.toFixed(2)}C|H=${v.h.toFixed(1)}%|P=${v.p.toFixed(1)}hPa`;
   }
-  step({ loss, burst, disorder = 0, force = {} }) {
+  step({ loss, burst, disorder = 0, outages = false, force = {} }) {
     if (force.outage) {
       const n = force.outage === true ? OUTAGE_PKTS : force.outage;
       for (let k = 0; k < n; k++) this.step({ loss: 0, burst: false, force: { drop: true } });
@@ -338,6 +341,8 @@ export class Sim {
       this.outcome.forEach((m) => m.delete(expired));
     }
     let drop = !!force.drop;
+    if (!drop && this.outageLeft > 0) { drop = true; this.outageLeft--; }
+    else if (!drop && outages && Math.random() < OUTAGE_RATE) { drop = true; this.outageLeft = OUTAGE_PKTS - 1; this.outages++; }
     if (!drop && this.burstLeft > 0) { drop = true; this.burstLeft--; }
     else if (!drop && Math.random() < loss) { drop = true; if (burst) this.burstLeft = 2 + Math.floor(Math.random() * 4); }
     pkt.dropped = drop;

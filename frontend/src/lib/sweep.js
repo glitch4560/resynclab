@@ -2,7 +2,7 @@ import { Sim, LANES } from "./sim";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-export async function runSweep({ step, packets, trials, burst, L, onProgress, isCancelled }) {
+export async function runSweep({ step, packets, trials, burst, outages = false, L, onProgress, isCancelled }) {
   const levels = [];
   for (let l = 0; l <= 50; l += step) levels.push(l);
   const total = levels.length * trials * packets;
@@ -16,7 +16,7 @@ export async function runSweep({ step, packets, trials, burst, L, onProgress, is
       let snaps = 0;
       const q = Math.max(1, Math.floor(packets / 4));
       for (let p = 0; p < packets; p++) {
-        sim.step({ loss: loss / 100, burst });
+        sim.step({ loss: loss / 100, burst, outages });
         done++;
         if ((p + 1) % q === 0) { sim.leak().forEach((r, k) => { exp[k] += r.idx.length; }); snaps++; }
         if (p % 25 === 0) {

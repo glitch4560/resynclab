@@ -288,6 +288,15 @@ describe("Sim channel and bookkeeping", () => {
     expect(ok[3]).toBe(24); // L4: ~10 epochs ahead, inside its 64-epoch lookahead
   });
 
+  test("random link outages make L3 lose packets while L4 keeps 100%", () => {
+    const sim = new Sim(32);
+    for (let i = 0; i < 4000; i++) sim.step({ loss: 0.1, burst: true, outages: true });
+    expect(sim.outages).toBeGreaterThan(0);
+    const sr = sim.stats.map((s) => (s.dec + s.rec) / sim.delivered);
+    expect(sr[2]).toBeLessThan(1);
+    expect(sr[3]).toBe(1);
+  });
+
   test("no lane ever accepts the same packet twice under a harsh channel", () => {
     for (let run = 0; run < 20; run++) {
       const sim = new Sim(8);
