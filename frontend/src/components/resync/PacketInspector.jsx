@@ -2,9 +2,9 @@ import { hex, LANES } from "../../lib/sim";
 import { STATUS_LABEL } from "./TimelineStrip";
 
 const Row = ({ label, children, testId }) => (
-  <div className="grid grid-cols-[120px_1fr] gap-3 py-1.5 border-b border-[#1e2633] last:border-0">
+  <div className="grid grid-cols-[120px_1fr] gap-3 py-1.5 border-b border-slate-200 last:border-0">
     <span className="micro pt-0.5">{label}</span>
-    <span className="mono text-xs text-slate-200 break-all" data-testid={testId}>{children}</span>
+    <span className="mono text-xs text-slate-900 break-all" data-testid={testId}>{children}</span>
   </div>
 );
 

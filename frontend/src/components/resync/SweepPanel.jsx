@@ -76,7 +76,7 @@ export const SweepPanel = ({ L, sweep, setSweep }) => {
       </div>
       {prog != null && (
         <div data-testid="sweep-progress">
-          <div className="leak-bar"><i style={{ width: `${prog * 100}%`, background: "#00f0ff" }} /></div>
+          <div className="leak-bar"><i style={{ width: `${prog * 100}%`, background: "#1d4ed8" }} /></div>
           <span className="micro">{Math.round(prog * 100)}% · running real Ascon trials in your browser</span>
         </div>
       )}

@@ -103,7 +103,7 @@ export default function Simulator() {
   }
 
   return (
-    <div className="dark rl-root">
+    <div className="rl-root">
       <NavBar running={running} onToggle={() => setRunning((r) => !r)} sim={sim} />
       <div className="print-hide max-w-[1500px] mx-auto px-4 sm:px-6 py-6 space-y-6">
         <section id="pipeline" className="grid gap-6 lg:grid-cols-12 items-center pt-2">

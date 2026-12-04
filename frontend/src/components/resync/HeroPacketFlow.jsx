@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { LANES } from "../../lib/sim";
 
-const KIND = { normal: "#10b981", late: "#f59e0b", dup: "#38bdf8", replay: "#fb923c" };
-const RESULT = { recovered: ["#a78bfa", "RECOVERED"], failed: ["#f43f5e", "FAIL"], rejected: ["#94a3b8", "DISCARD"], replayed: ["#f97316", "REPLAY!"] };
+const KIND = { normal: "#2563eb", late: "#d97706", dup: "#60a5fa", replay: "#ea580c" };
+const RESULT = { recovered: ["#1d4ed8", "RECOVERED"], failed: ["#dc2626", "FAIL"], rejected: ["#64748b", "DISCARD"], replayed: ["#ea580c", "REPLAY!"] };
 const SHORT = ["No recovery", "Cache past states", "Skipped keys", "Seek lane"];
-const SYNC = { SYNCED: ["#34d399", "IN SYNC"], DESYNCED: ["#fb7185", "DESYNCED"], RESYNCING: ["#fbbf24", "RECOVERING"], SEEK_DIRECT: ["#67e8f9", "SEEK"] };
+const SYNC = { SYNCED: ["#047857", "IN SYNC"], DESYNCED: ["#b91c1c", "DESYNCED"], RESYNCING: ["#b45309", "RECOVERING"], SEEK_DIRECT: ["#1d4ed8", "SEEK"] };
 const D0 = 520;
 const D1 = 680;
 
@@ -48,7 +48,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
     };
     const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
     const dot = (x, y, col, r = 4) => {
-      ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
+      ctx.shadowColor = col; ctx.shadowBlur = 3; ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
     };
     const ring = (x, y, col, text) => S.current.fx.push({ x, y, col, text, t0: performance.now() });
@@ -65,7 +65,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
       ctx.setLineDash([4, 6]);
       ctx.lineDashOffset = -t / 40;
       ctx.lineWidth = 1.2;
-      ctx.strokeStyle = "#10b98155";
+      ctx.strokeStyle = "#0f172a33";
       ctx.beginPath(); ctx.moveTo(g.out[0], g.out[1]); ctx.lineTo(g.cx - g.cw / 2, H / 2); ctx.stroke();
       LANES.forEach((m, k) => {
         ctx.strokeStyle = m.color + "44";
@@ -74,27 +74,27 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
         ctx.stroke();
       });
       const sg = Math.max(0, 1 - (t - st.seekGlow) / 700);
-      ctx.strokeStyle = `rgba(0,240,255,${0.25 + sg * 0.6})`;
+      ctx.strokeStyle = `rgba(29,78,216,${0.25 + sg * 0.6})`;
       ctx.lineWidth = 1.2 + sg * 1.5;
-      ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = sg * 14;
+      ctx.shadowColor = "#1d4ed8"; ctx.shadowBlur = sg * 6;
       ctx.beginPath();
       for (let u = 0; u <= 1.001; u += 0.04) { const [x, y] = path(g, 3, u, true); u ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
       ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.setLineDash([]);
       const [lx, ly] = path(g, 3, 0.5, true);
-      ctx.font = "600 9px JetBrains Mono"; ctx.fillStyle = "#67e8f9"; ctx.textAlign = "center";
+      ctx.font = "600 9px JetBrains Mono"; ctx.fillStyle = "#1d4ed8"; ctx.textAlign = "center";
       ctx.fillText("PARALLEL SEEK LANE · s_j = base + j·Δ", lx, Math.min(H - 6, ly + 4));
 
       // channel
       const top = H * 0.08, bot = H * 0.92, hov = st.hover === "channel";
-      ctx.fillStyle = ad ? "rgba(244,63,94,0.16)" : `rgba(244,63,94,${0.03 + ls / 400})`;
+      ctx.fillStyle = ad ? "rgba(220,38,38,0.16)" : `rgba(220,38,38,${0.03 + ls / 400})`;
       rr(g.cx - g.cw / 2, top, g.cw, bot - top, 10); ctx.fill();
-      ctx.strokeStyle = ad ? "#f43f5e" : hov ? "#f43f5e99" : "#2b384e";
+      ctx.strokeStyle = ad ? "#dc2626" : hov ? "#dc262699" : "#cbd5e1";
       ctx.lineWidth = ad ? 2 : 1; ctx.stroke();
       const amp = 3 + ls * 0.25;
       for (let i = 0; i < 3; i++) {
-        ctx.strokeStyle = ["#f43f5e66", "#f59e0b44", "#38bdf844"][i];
+        ctx.strokeStyle = ["#dc262655", "#64748b44", "#1d4ed844"][i];
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let y = top + 8; y < bot - 8; y += 4) {
@@ -103,25 +103,25 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
         }
         ctx.stroke();
       }
-      ctx.font = "700 9px JetBrains Mono"; ctx.fillStyle = ad ? "#fda4af" : "#94a3b8";
+      ctx.font = "700 9px JetBrains Mono"; ctx.fillStyle = ad ? "#dc2626" : "#64748b";
       ctx.fillText(ad ? "DROP ARMED" : `${ls}% LOSS`, g.cx, top - 2 + 0);
-      ctx.fillStyle = hov ? "#fda4af" : "#475569";
+      ctx.fillStyle = hov ? "#dc2626" : "#64748b";
       ctx.fillText(hov ? "CLICK: DROP NEXT" : "LOSSY UDP", g.cx, bot + 11);
 
       // sender
       const sy = H / 2 - g.sh / 2;
-      ctx.fillStyle = "#0b1019"; rr(g.sx, sy, g.sw, g.sh, 10); ctx.fill();
-      ctx.strokeStyle = "#10b98188"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#ffffff"; rr(g.sx, sy, g.sw, g.sh, 10); ctx.fill();
+      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1; ctx.stroke();
       const pr = ((t / 1200) % 1);
-      ctx.strokeStyle = `rgba(16,185,129,${1 - pr})`;
+      ctx.strokeStyle = `rgba(29,78,216,${1 - pr})`;
       ctx.beginPath(); ctx.arc(g.sx + 18, sy + 20, 4 + pr * 14, 0, 7); ctx.stroke();
-      dot(g.sx + 18, sy + 20, "#10b981", 3.5);
+      dot(g.sx + 18, sy + 20, "#1d4ed8", 3.5);
       ctx.textAlign = "left";
-      ctx.font = "700 10px JetBrains Mono"; ctx.fillStyle = "#e2e8f0"; ctx.fillText("IoT SENSOR", g.sx + 32, sy + 24);
+      ctx.font = "700 10px JetBrains Mono"; ctx.fillStyle = "#0f172a"; ctx.fillText("IoT SENSOR", g.sx + 32, sy + 24);
       ctx.font = "9px JetBrains Mono"; ctx.fillStyle = "#64748b";
       ctx.fillText("Ascon-AEAD128", g.sx + 10, sy + 48);
       ctx.fillText("epoch ratchet", g.sx + 10, sy + 61);
-      ctx.font = "700 13px JetBrains Mono"; ctx.fillStyle = "#34d399"; ctx.fillText(`#${sm.sent}`, g.sx + 10, sy + 81);
+      ctx.font = "700 13px JetBrains Mono"; ctx.fillStyle = "#1d4ed8"; ctx.fillText(`#${sm.sent}`, g.sx + 10, sy + 81);
 
       // receivers
       LANES.forEach((m, k) => {
@@ -129,14 +129,14 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
         const ft = f ? Math.max(0, 1 - (t - f.t) / 650) : 0;
         const s = sm.stats[k];
         const isH = st.hover === k;
-        ctx.fillStyle = "#0b1019"; rr(g.rx, y, g.bw, g.bh, 10); ctx.fill();
-        ctx.shadowColor = ft ? f.col : m.color; ctx.shadowBlur = ft * 22 + (m.proposed ? 12 : 0);
-        ctx.strokeStyle = ft ? f.col : isH ? "#f1f5f9" : m.color + (m.proposed ? "" : "88");
+        ctx.fillStyle = "#ffffff"; rr(g.rx, y, g.bw, g.bh, 10); ctx.fill();
+        ctx.shadowColor = ft ? f.col : m.color; ctx.shadowBlur = ft * 10 + (m.proposed ? 8 : 0);
+        ctx.strokeStyle = ft ? f.col : isH ? "#0f172a" : m.color + (m.proposed ? "" : "88");
         ctx.lineWidth = 1 + ft * 1.5 + (isH ? 0.5 : 0); ctx.stroke(); ctx.shadowBlur = 0;
         ctx.fillStyle = m.color; ctx.fillRect(g.rx, y + 8, 3, g.bh - 16);
         ctx.textAlign = "left";
         ctx.font = "700 10px JetBrains Mono"; ctx.fillText(m.tag, g.rx + 10, y + 16);
-        ctx.font = "600 10px IBM Plex Sans"; ctx.fillStyle = "#cbd5e1";
+        ctx.font = "600 10px IBM Plex Sans"; ctx.fillStyle = "#0f172a";
         const name = g.bw > 170 || k !== 1 ? SHORT[k] : "Cache";
         ctx.fillText(name, g.rx + 32, y + 16);
         const nameEnd = 32 + ctx.measureText(name).width;
@@ -146,7 +146,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
         const syncW = ctx.measureText(stx).width;
         const syncTop = nameEnd + syncW + 14 < g.bw;
         ctx.font = `700 ${syncTop ? 16 : 13}px JetBrains Mono`;
-        ctx.fillStyle = sr > 95 ? "#34d399" : sr < 50 ? "#fb7185" : "#fbbf24";
+        ctx.fillStyle = sr > 95 ? "#047857" : sr < 50 ? "#b91c1c" : "#b45309";
         ctx.fillText(`${sr.toFixed(1)}%`, g.rx + 10, y + g.bh - 12);
         const pctW = ctx.measureText(`${sr.toFixed(1)}%`).width;
         ctx.textAlign = "right"; ctx.font = "700 8.5px JetBrains Mono"; ctx.fillStyle = sc;
@@ -161,15 +161,15 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
         const u = Math.max(0, (t - p.t0) / (p.stage ? D1 : D0));
         if (p.stage === 0) {
           if (u >= 1) {
-            if (p.ev.kind === "dropped") { ring(g.cx, H / 2, "#f43f5e", "DROPPED"); return false; }
-            if (p.ev.kind === "held") { ring(g.cx, H / 2, "#f59e0b", "HELD"); return false; }
+            if (p.ev.kind === "dropped") { ring(g.cx, H / 2, "#dc2626", "DROPPED"); return false; }
+            if (p.ev.kind === "held") { ring(g.cx, H / 2, "#d97706", "HELD"); return false; }
             p.stage = 1; p.t0 = t; return true;
           }
           const x = g.out[0] + (g.cx - g.out[0]) * u;
-          const col = p.ev.kind === "dropped" ? "#f43f5e" : KIND[p.ev.kind] || "#f59e0b";
+          const col = p.ev.kind === "dropped" ? "#dc2626" : KIND[p.ev.kind] || "#d97706";
           for (let i = 3; i > 0; i--) { ctx.globalAlpha = 0.15 * (4 - i); dot(x - i * 7, H / 2, col, 3); }
           ctx.globalAlpha = 1; dot(x, H / 2, col, 4.5);
-          if (W > 520) { ctx.font = "8px JetBrains Mono"; ctx.fillStyle = "#94a3b8"; ctx.textAlign = "center"; ctx.fillText(p.ev.pkt.i, x, H / 2 - 9); }
+          if (W > 520) { ctx.font = "8px JetBrains Mono"; ctx.fillStyle = "#64748b"; ctx.textAlign = "center"; ctx.fillText(p.ev.pkt.i, x, H / 2 - 9); }
           return true;
         }
         if (u >= 1) {
@@ -184,7 +184,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
           const seek = k === 3 && r.seek;
           if (seek) st.seekGlow = t;
           const [x, y] = path(g, k, u, seek);
-          const col = seek ? "#00f0ff" : KIND[p.ev.kind] || LANES[k].color;
+          const col = seek ? "#1d4ed8" : KIND[p.ev.kind] || LANES[k].color;
           const [tx, ty] = path(g, k, Math.max(0, u - 0.05), seek);
           ctx.globalAlpha = 0.35; dot(tx, ty, col, 2.5); ctx.globalAlpha = 1;
           dot(x, y, col, seek ? 4.5 : 3.5);
@@ -198,7 +198,7 @@ export const HeroPacketFlow = ({ sim, loss, armedDrop, onChannelClick, onLaneCli
         const u = Math.max(0, (t - f.t0) / 800);
         if (u >= 1) return false;
         ctx.globalAlpha = 1 - u;
-        ctx.strokeStyle = f.col; ctx.lineWidth = 2; ctx.shadowColor = f.col; ctx.shadowBlur = 12;
+        ctx.strokeStyle = f.col; ctx.lineWidth = 2; ctx.shadowColor = f.col; ctx.shadowBlur = 4;
         ctx.beginPath(); ctx.arc(f.x, f.y, 6 + u * 26, 0, 7); ctx.stroke(); ctx.shadowBlur = 0;
         ctx.font = "800 9px JetBrains Mono"; ctx.fillStyle = f.col; ctx.textAlign = "center";
         ctx.fillText(f.text, f.x, f.y - 14 - u * 14);

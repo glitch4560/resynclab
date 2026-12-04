@@ -16,7 +16,7 @@ export const Btn = ({ children, tone = "default", className = "", ...p }) => (
 
 const Field = ({ label, value, children }) => (
   <div className="flex flex-col gap-2 min-w-[150px]">
-    <div className="flex justify-between micro"><span>{label}</span><span className="text-slate-200 mono">{value}</span></div>
+    <div className="flex justify-between micro"><span>{label}</span><span className="text-slate-900 mono">{value}</span></div>
     {children}
   </div>
 );
@@ -42,7 +42,7 @@ export const ControlBar = (p) => (
       <span className="micro">Burst loss</span>
       <div className="flex items-center gap-2 h-8">
         <Switch data-testid="sim-burst-toggle" checked={p.burst} onCheckedChange={p.setBurst} />
-        <span className="mono text-xs text-slate-400">{p.burst ? "ON · 3–6 pkts" : "OFF"}</span>
+        <span className="mono text-xs text-slate-600">{p.burst ? "ON · 3–6 pkts" : "OFF"}</span>
       </div>
     </div>
     <div className="flex flex-col gap-2">

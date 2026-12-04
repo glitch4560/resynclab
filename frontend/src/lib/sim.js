@@ -288,10 +288,10 @@ class SeekLane {
 }
 
 export const LANES = [
-  { id: "none", tag: "L1", name: "No recovery", sub: "Sequential chain, no resync. One loss breaks every later packet.", color: "#f43f5e", print: "#e11d48" },
-  { id: "cache", tag: "L2", name: "Caching past states", sub: `Keeps a window of ${CACHE_WINDOW} past states and trial-decrypts ahead to catch up.`, color: "#f59e0b", print: "#d97706" },
-  { id: "skip", tag: "L3", name: "Skipped-message keys", sub: "Packet carries its chain position. Receiver derives and stores keys for skipped packets (as in Signal's Double Ratchet).", color: "#8b5cf6", print: "#7c3aed" },
-  { id: "seek", tag: "L4", name: "Proposed: seekable counter lane", sub: "A side lane computes the missing state from the counter in O(log L) multiplier steps. No stall for gaps inside an epoch; skipping whole epochs costs extra ratchets. The previous epoch stays readable for a short grace window, then is erased.", color: "#00f0ff", print: "#0e7490", proposed: true },
+  { id: "none", tag: "L1", name: "No recovery", sub: "Sequential chain, no resync. One loss breaks every later packet.", color: "#0f172a", print: "#0f172a" },
+  { id: "cache", tag: "L2", name: "Caching past states", sub: `Keeps a window of ${CACHE_WINDOW} past states and trial-decrypts ahead to catch up.`, color: "#64748b", print: "#64748b", dash: "6 3" },
+  { id: "skip", tag: "L3", name: "Skipped-message keys", sub: "Packet carries its chain position. Receiver derives and stores keys for skipped packets (as in Signal's Double Ratchet).", color: "#94a3b8", print: "#94a3b8", dash: "2 3" },
+  { id: "seek", tag: "L4", name: "Proposed: seekable counter lane", sub: "A side lane computes the missing state from the counter in O(log L) multiplier steps. No stall for gaps inside an epoch; skipping whole epochs costs extra ratchets. The previous epoch stays readable for a short grace window, then is erased.", color: "#1d4ed8", print: "#1d4ed8", proposed: true },
 ];
 
 const newStats = () => ({ dec: 0, rec: 0, fail: 0, drop: 0, lastLat: 0, sumLat: 0, nLat: 0, maxLat: 0, stall: 0, mem: 1, maxMem: 1, sync: "SYNCED", rej: 0, acc: 0, late: 0, lateLost: 0 });

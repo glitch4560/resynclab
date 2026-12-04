@@ -24,14 +24,14 @@ export const LeakPanel = ({ leak }) => {
           {leak.res.map((r, k) => (
             <div key={k} data-testid={`leak-row-${k + 1}`}>
               <div className="flex justify-between items-baseline gap-2">
-                <span className="text-sm text-slate-200"><span className="lane-tag mr-2" style={{ "--lane": LANES[k].color }}>{LANES[k].tag}</span>{LANES[k].name}</span>
-                <span className={`mono text-sm ${!r.idx.length ? "text-emerald-400" : k === 3 ? "text-amber-300" : "text-rose-400"}`} data-testid={`leak-count-${k + 1}`}>
+                <span className="text-sm text-slate-900"><span className="lane-tag mr-2" style={{ "--lane": LANES[k].color }}>{LANES[k].tag}</span>{LANES[k].name}</span>
+                <span className={`mono text-sm ${!r.idx.length ? "text-emerald-600" : k === 3 ? "text-amber-600" : "text-red-600"}`} data-testid={`leak-count-${k + 1}`}>
                   {r.idx.length} past pkts decryptable
                 </span>
               </div>
               <div className="leak-bar mt-1.5"><i style={{ width: `${(r.idx.length / max) * 100}%`, background: LANES[k].color }} /></div>
               <p className="text-xs text-slate-500 mt-1">{r.note}</p>
-              <p className="mono text-[11px] text-slate-400 mt-0.5 break-all">{range(r.idx)}</p>
+              <p className="mono text-[11px] text-slate-600 mt-0.5 break-all">{range(r.idx)}</p>
             </div>
           ))}
         </div>

@@ -24,15 +24,15 @@ export const ScenarioDeck = ({ active, onRun }) => {
         {SCENARIOS.map(({ id, title, icon: Icon, watch }, i) => (
           <button key={id} onClick={() => onRun(id)} className={`scenario ${active === id ? "on" : ""}`} style={{ animationDelay: `${i * 60}ms` }} data-testid={`scenario-${id}`}>
             <span className="scenario-icon"><Icon size={16} /></span>
-            <span className="block font-semibold text-sm text-slate-100 mt-2">{title}</span>
+            <span className="block font-semibold text-sm text-slate-900 mt-2">{title}</span>
             <span className="block text-xs text-slate-500 mt-1 line-clamp-2">{watch}</span>
           </button>
         ))}
       </div>
       {cur && (
         <div className="watch" data-testid="scenario-watch-callout">
-          <Eye size={15} className="text-cyan-300 shrink-0" />
-          <span><b className="mono text-cyan-300">WATCH · {cur.title}</b> — {cur.watch}</span>
+          <Eye size={15} className="text-blue-700 shrink-0" />
+          <span><b className="mono text-blue-700">WATCH · {cur.title}</b> — {cur.watch}</span>
         </div>
       )}
     </section>

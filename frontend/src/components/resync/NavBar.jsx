@@ -21,8 +21,8 @@ export const NavBar = ({ running, onToggle, sim }) => {
   return (
     <nav className="rl-nav print-hide" data-testid="sticky-nav">
       <div className="max-w-[1500px] mx-auto px-4 sm:px-6 h-12 flex items-center gap-3">
-        <a href="#pipeline" className="flex items-center gap-2 mono font-bold text-slate-50 shrink-0" data-testid="nav-brand">
-          <Activity size={18} className="text-cyan-300" /> ResyncLab
+        <a href="#pipeline" className="flex items-center gap-2 mono font-bold text-slate-900 shrink-0" data-testid="nav-brand">
+          <Activity size={18} className="text-blue-700" /> ResyncLab
         </a>
         <div className="flex-1 flex gap-1 overflow-x-auto no-scrollbar">
           {LINKS.map(([id, label]) => (
