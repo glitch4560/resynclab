@@ -8,6 +8,9 @@ export const MAX_SKIP = 256;
 // only limits CPU spent on forged far-future headers; outages longer than this many epochs
 // need an out-of-band resync.
 export const MAX_EPOCH_SKIP = 64;
+// A forced link outage (sensor out of range) drops this many consecutive packets: longer than
+// L3's 256-key skip limit and L2's window, but well inside L4's 64-epoch lookahead.
+export const OUTAGE_PKTS = 300;
 const HISTORY = 3000;
 const te = new TextEncoder();
 const td = new TextDecoder();
@@ -321,6 +324,11 @@ export class Sim {
     return `S09|T=${v.t.toFixed(2)}C|H=${v.h.toFixed(1)}%|P=${v.p.toFixed(1)}hPa`;
   }
   step({ loss, burst, disorder = 0, force = {} }) {
+    if (force.outage) {
+      const n = force.outage === true ? OUTAGE_PKTS : force.outage;
+      for (let k = 0; k < n; k++) this.step({ loss: 0, burst: false, force: { drop: true } });
+      force = { ...force, outage: false };
+    }
     const pkt = this.sender.emit(this.reading());
     this.history.set(pkt.i, pkt);
     this.order.push(pkt.i);

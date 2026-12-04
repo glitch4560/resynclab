@@ -1,6 +1,6 @@
 import { Slider } from "../ui/slider";
 import { Switch } from "../ui/switch";
-import { Play, Pause, StepForward, RotateCcw, Scissors, ShieldAlert, Download, Shuffle, Copy, Repeat, FileText } from "lucide-react";
+import { Play, Pause, StepForward, RotateCcw, Scissors, ShieldAlert, Download, Shuffle, Copy, Repeat, FileText, WifiOff } from "lucide-react";
 
 const EPOCHS = [8, 16, 32, 64, 128];
 const ARM = [
@@ -8,6 +8,7 @@ const ARM = [
   { key: "reorder", label: "Reorder next", icon: Shuffle, tone: "amber", id: "sim-reorder-next-button" },
   { key: "dup", label: "Duplicate next", icon: Copy, tone: "default", id: "sim-dup-next-button" },
   { key: "replay", label: "Replay old pkt", icon: Repeat, tone: "violet", id: "sim-replay-next-button" },
+  { key: "outage", label: "Link outage (300)", icon: WifiOff, tone: "default", id: "sim-outage-next-button" },
 ];
 
 export const Btn = ({ children, tone = "default", className = "", ...p }) => (

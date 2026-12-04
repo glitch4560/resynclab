@@ -278,6 +278,16 @@ describe("Sim channel and bookkeeping", () => {
     sim.stats.forEach((s) => expect(s.acc).toBe(0));
   });
 
+  test("a 300-packet link outage desyncs L1-L3 for good, while L4 ratchets ahead and keeps decrypting", () => {
+    const sim = new Sim(32);
+    run(sim, [{}, {}, {}, { outage: true }, ...Array(20).fill({})]);
+    expect(sim.sent).toBe(3 + 300 + 1 + 20);
+    expect(sim.delivered).toBe(24);
+    const ok = sim.stats.map((s) => s.dec + s.rec);
+    expect(ok.slice(0, 3)).toEqual([3, 3, 3]); // L1, L2 (window 8), L3 (skip limit 256) fail after the gap
+    expect(ok[3]).toBe(24); // L4: ~10 epochs ahead, inside its 64-epoch lookahead
+  });
+
   test("no lane ever accepts the same packet twice under a harsh channel", () => {
     for (let run = 0; run < 20; run++) {
       const sim = new Sim(8);
