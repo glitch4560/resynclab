@@ -306,6 +306,9 @@ export class Sim {
     this.stats[3].mem = this.stats[3].maxMem = 4;
     this.reuse = this.lanes.map(() => new ReuseTracker());
     this.history = new Map();
+    // Per lane: packet index -> outcome of its first delivery ("ok" | "fail" | "lateFail"), so a
+    // later duplicate/replay can be told apart from a packet's first successful decryption.
+    this.outcome = this.lanes.map(() => new Map());
     this.order = [];
     this.points = [];
     this.sent = 0; this.dropped = 0; this.burstLeft = 0;
@@ -321,7 +324,11 @@ export class Sim {
     const pkt = this.sender.emit(this.reading());
     this.history.set(pkt.i, pkt);
     this.order.push(pkt.i);
-    if (this.order.length > HISTORY) this.history.delete(this.order.shift());
+    if (this.order.length > HISTORY) {
+      const expired = this.order.shift();
+      this.history.delete(expired);
+      this.outcome.forEach((m) => m.delete(expired));
+    }
     let drop = !!force.drop;
     if (!drop && this.burstLeft > 0) { drop = true; this.burstLeft--; }
     else if (!drop && Math.random() < loss) { drop = true; if (burst) this.burstLeft = 2 + Math.floor(Math.random() * 4); }
@@ -367,13 +374,24 @@ export class Sim {
       }
       const r = lane.process(pkt);
       let status = r.status;
+      const seen = this.outcome[k];
+      const recLat = () => { st.lastLat = r.lat; st.sumLat += r.lat; st.nLat++; st.maxLat = Math.max(st.maxLat, r.lat); };
       if (first) {
         if (status === "decrypted") st.dec++;
         else if (status === "recovered") st.rec++;
         else { status = "failed"; st.fail++; if (kind === "late") st.lateLost++; }
         if (kind === "late" && r.pt) st.late++;
-        if (status === "recovered") { st.lastLat = r.lat; st.sumLat += r.lat; st.nLat++; st.maxLat = Math.max(st.maxLat, r.lat); }
-      } else if (r.pt) { status = "replayed"; st.acc++; }
+        if (status === "recovered") recLat();
+        seen.set(pkt.i, r.pt ? "ok" : kind === "late" ? "lateFail" : "fail");
+      } else if (r.pt && seen.has(pkt.i) && seen.get(pkt.i) !== "ok") {
+        // The lane rejected the first copy (e.g. its chain was waiting for a reordered packet) and
+        // now decrypts a duplicate/replayed copy. This is the packet's first acceptance, not a
+        // replay: move it from failed to recovered.
+        const was = seen.get(pkt.i);
+        status = "recovered"; st.fail--; st.rec++; if (was === "lateFail") st.lateLost--;
+        recLat();
+        seen.set(pkt.i, "ok");
+      } else if (r.pt) { status = "replayed"; st.acc++; } // accepted a second time (or unknown): a real replay
       else { status = "rejected"; st.rej++; }
       st.stall += r.stall;
       // An injected duplicate/replay that the lane rejects leaves its state untouched, so it must not

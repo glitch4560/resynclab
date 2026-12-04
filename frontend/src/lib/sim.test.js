@@ -266,6 +266,31 @@ describe("Sim channel and bookkeeping", () => {
     sim.stats.slice(1).forEach((s) => expect(s.dec + s.rec).toBe(4));
   });
 
+  test("a duplicate that decrypts after the first copy failed counts as recovered, not as a replay", () => {
+    const sim = new Sim(8);
+    // pkt1 is held, so L1 fails pkt2, catches up on late pkt1, then decrypts the dup of pkt2.
+    run(sim, [{}, { reorder: true }, { dup: true }]);
+    const dup = sim.events.find((e) => e.kind === "dup");
+    expect(dup.res[0].status).toBe("recovered");
+    expect(sim.stats[0]).toMatchObject({ acc: 0, fail: 0 });
+    expect(sim.stats[0].dec + sim.stats[0].rec).toBe(sim.delivered);
+    run(sim, [{ replay: true }, { replay: true }, { replay: true }]);
+    sim.stats.forEach((s) => expect(s.acc).toBe(0));
+  });
+
+  test("no lane ever accepts the same packet twice under a harsh channel", () => {
+    for (let run = 0; run < 20; run++) {
+      const sim = new Sim(8);
+      for (let i = 0; i < 400; i++) sim.step({ loss: 0.4, burst: true, disorder: 0.3, force: i % 25 === 24 ? { replay: true, dup: true } : {} });
+      sim.lanes.forEach((_, k) => {
+        const ok = sim.events.filter((e) => e.res[k].pt).map((e) => e.pkt.i);
+        expect(new Set(ok).size).toBe(ok.length);
+        const s = sim.stats[k];
+        expect(s.dec + s.rec + s.fail).toBe(sim.delivered);
+      });
+    }
+  });
+
   test("no key/nonce reuse and no accepted replays under a harsh channel", () => {
     const sim = new Sim(8);
     for (let i = 0; i < 600; i++) sim.step({ loss: 0.4, burst: true, disorder: 0.3, force: i % 25 === 24 ? { replay: true, dup: true } : {} });
